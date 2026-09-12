@@ -1,0 +1,69 @@
+# CiviCRM Views relative date
+
+Views-datumfilters kunnen vergelijken met een vaste datum of met een
+verschuiving vanaf nu ("-3 months"). Zo'n verschuiving schuift met de dag mee,
+dus een weergave die "het lopende boekjaar" wil tonen moet dat benaderen met
+bijvoorbeeld -4/+8 maanden — en dat bestrijkt rond de jaarwisseling twee
+boekjaren tegelijk.
+
+CiviCRM houdt die perioden zelf al bij in de optiegroep
+`relative_date_filters` en rekent ze uit met `CRM_Utils_Date::getFromTo()`,
+waarbij de instelling `fiscalYearStart` leidend is. Deze module biedt die lijst
+aan als derde waardetype naast "date" en "offset".
+
+## Wat het doet
+
+- Twee filterhandlers die alleen een waardetype toevoegen en verder niets
+  veranderen: `civicrm_relative_date` (erft van het datumfilter van
+  civicrm_entity, voor custom fields) en `civicrm_relative_datetime` (erft van
+  het datetime-filter van core, voor de overige CiviCRM-datumvelden).
+- `hook_views_data_alter()` wijst die handlers toe aan CiviCRM-datumvelden.
+- Bij een exposed filter kiest de bezoeker de periode uit een keuzelijst;
+  `relative_list` beperkt die tot wat voor die weergave zinnig is.
+- Een cachecontext op de kalenderdag, want "dit boekjaar" verandert om
+  middernacht zonder dat er data wijzigt.
+
+## Operators
+
+Voor een periode betekenen `=` en `between` "valt erbinnen". De
+vergelijkingsoperators meten tegen de grens waar ze naar wijzen: `<` is alles
+vóór de periode begint, `<=` alles tot en met het einde ervan.
+
+## Faalt dicht
+
+Een periode die geen bereik oplevert verschijnt niet in de lijst. Een periode
+die tijdens het bouwen van de query niet op te lossen is, levert een
+onmogelijke voorwaarde op plus een regel in het log — in plaats van terug te
+vallen op een vergelijking met "nu", waarmee de weergave stilzwijgend alles zou
+tonen.
+
+## Herkomst en mogelijke bijdrage upstream
+
+Dit begon als een patch op civicrm_entity: het datumfilter daar kreeg een derde
+waardetype, en een subklasse van het datetime-filter van core kreeg hetzelfde.
+Die patch raakte 1227 regels over negen bestanden en zou bij elke update van
+civicrm_entity opnieuw moeten passen.
+
+Als losse module is dat niet nodig. De twee filterhandlers **erven** van de
+bestaande filters in plaats van ze te wijzigen — de methoden die daarvoor nodig
+zijn (`opBetween()`, `opSimple()`, `getFieldDateFormat()`) zijn `protected` en
+dus overerfbaar. Verder wijst `hook_views_data_alter()` ze toe. Er blijft dus
+niets over dat gepatcht hoeft te worden.
+
+**Er kan later alsnog een upstream-bijdrage van komen.** Twee routes, beide nog
+open:
+
+1. *Als bijdrage aan civicrm_entity.* De code zou dan terug naar die module
+   verhuizen: de trait en de cachecontext ongewijzigd, `CivicrmDate` opgaan in
+   het bestaande datumfilter en `CivicrmDateTime` als nieuwe klasse. Dat is een
+   grote PR voor één maintainer; een kleinere eerste stap is denkbaar met
+   alleen de kant van de custom fields.
+2. *Als eigen project op drupal.org.* De module is daar bewust op voorbereid:
+   neutrale naam, geen aannames over onze site, Nederlandstalig commentaar maar
+   Engelse interfaceteksten.
+
+Wordt route 1 gekozen, dan is het belangrijk te weten dat de plugin-id's
+(`civicrm_relative_date`, `civicrm_relative_datetime`) in bestaande weergaven
+zijn vastgelegd. Views kiest zijn handler weliswaar uit de views-data en niet
+uit `plugin_id`, dus een wisseling werkt vanzelf, maar het configschema wordt
+wél op `plugin_id` gezocht.

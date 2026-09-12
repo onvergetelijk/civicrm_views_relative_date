@@ -1,0 +1,496 @@
+<?php
+
+namespace Drupal\civicrm_views_relative_date\Plugin\views\filter;
+
+use Drupal\Core\Form\FormStateInterface;
+use Drupal\Core\Form\OptGroup;
+
+/**
+ * Lets a Views date filter compare against a relative period from CiviCRM.
+ *
+ * Views date filters can compare against a fixed date or an offset from now.
+ * An offset slides along with the day, so a view that wants "the current
+ * fiscal year" has to approximate it with something like -4/+8 months, which
+ * covers two fiscal years around the turn of the year.
+ *
+ * CiviCRM already maintains a list of periods in the "relative_date_filters"
+ * option group and resolves them with CRM_Utils_Date::getFromTo(), honouring
+ * the "fiscalYearStart" setting. That is the same list its own search forms
+ * and APIv4 use. This trait offers that list as a third value type, so a site
+ * whose fiscal year does not start in January gets the right window without
+ * any date arithmetic in the view, and keeps getting it when that setting
+ * changes.
+ *
+ * A class using this trait provides ::formatRelativeDate() and
+ * ::formatRelativeField(), which turn a date and a column into expressions the
+ * query can compare.
+ */
+trait RelativeDateTrait {
+
+  /**
+   * Value type for a relative period taken from CiviCRM.
+   */
+  const RELATIVE_TYPE = 'civicrm_relative';
+
+  /**
+   * The CiviCRM option group holding the relative periods.
+   */
+  const RELATIVE_OPTION_GROUP = 'relative_date_filters';
+
+  /**
+   * The CiviCRM service.
+   *
+   * @var \Drupal\civicrm\Civicrm
+   */
+  protected $civicrm;
+
+  /**
+   * Statically cached period options, keyed by CiviCRM term.
+   *
+   * @var array|null
+   */
+  protected $relativeDateOptions;
+
+  /**
+   * Turns a date into an expression to compare the column against.
+   *
+   * @param string $date
+   *   A date as 'Y-m-d H:i:s'.
+   *
+   * @return string
+   *   An expression, quoted and formatted like the column is.
+   */
+  abstract protected function formatRelativeDate($date);
+
+  /**
+   * Formats the column for comparison, the way the filter normally does.
+   *
+   * @param string $field
+   *   The column.
+   *
+   * @return string
+   *   The formatted column.
+   */
+  abstract protected function formatRelativeField($field);
+
+  /**
+   * Adds the relative period as a third value type to the filter form.
+   */
+  protected function relativeDateValueForm(&$form, FormStateInterface $form_state) {
+    $options = $this->getRelativeDateOptions();
+    if (!$options) {
+      // CiviCRM is unavailable or the option group is empty. Leave the form as
+      // Views built it, so the filter keeps behaving as it always did.
+      return;
+    }
+
+    $exposed = $form_state->get('exposed');
+    $element = [
+      '#type' => 'select',
+      '#title' => $this->t('Relative period'),
+      '#options' => $options,
+      '#default_value' => $this->value['relative'] ?? '',
+    ];
+    // An empty option is needed on both sides. Views seeds an exposed filter
+    // with an empty value when the request carries no parameter for it, and a
+    // value outside #options fails form validation - which drops the entire
+    // exposed form, and with it this condition, leaving the view showing
+    // everything instead of one period.
+    $element['#empty_option'] = $exposed ? $this->t('- Any period -') : $this->t('- Select -');
+
+    if (!$exposed) {
+      $form['value']['type']['#options'][static::RELATIVE_TYPE] = $this->t('A relative period defined in CiviCRM, such as "@example1" or "@example2"', [
+        '@example1' => 'this.fiscal_year',
+        '@example2' => 'previous.month',
+      ]);
+      $form['value']['relative'] = $element + [
+        '#states' => [
+          'visible' => [
+            ':input[name="options[value][type]"]' => ['value' => static::RELATIVE_TYPE],
+          ],
+        ],
+      ];
+
+      // The free text fields are meaningless for a relative period, so hide
+      // them for that type. Every entry in #states['visible'] is a set of
+      // conditions that must all hold, so the type is added to each of the
+      // entries Views already created for the operator.
+      foreach (['value', 'min', 'max'] as $key) {
+        if (!isset($form['value'][$key]['#states']['visible'])) {
+          continue;
+        }
+        foreach ($form['value'][$key]['#states']['visible'] as &$condition) {
+          $condition[':input[name="options[value][type]"]'] = ['!value' => static::RELATIVE_TYPE];
+        }
+        unset($condition);
+      }
+    }
+    elseif ($this->isRelativeDate()) {
+      // Exposed: offer the list of periods instead of a free text field. The
+      // operator keeps working, so "is greater than - this fiscal year" shows
+      // everything after the current fiscal year ends.
+      $identifier = $this->options['expose']['identifier'];
+      $element['#options'] = $this->getExposedRelativeDateOptions();
+      $form['value'] = $element + ['#title' => ''];
+
+      // Seed the input with the configured period, but never with a value that
+      // is not in #options: Views prepends its own "- Any -" entry with the key
+      // "All", and anything outside the list fails form validation. That would
+      // drop the entire exposed form, and with it this condition - leaving the
+      // view showing everything instead of one season.
+      $user_input = $form_state->getUserInput();
+      if (!isset($user_input[$identifier])) {
+        $periode = $this->value['relative'] ?? ($this->options['value']['relative'] ?? '');
+        $keuzes = OptGroup::flattenOptions($element['#options']);
+        $user_input[$identifier] = isset($keuzes[$periode]) ? $periode : 'All';
+        $form_state->setUserInput($user_input);
+      }
+    }
+  }
+
+  /**
+   * Adds the period list settings to the filter options.
+   */
+  protected function relativeDateDefineOptions(array &$options) {
+    // The relative period is stored next to the existing value keys, so that
+    // switching the value type back and forth keeps what was entered before.
+    $options['value']['contains']['relative']['default'] = '';
+    // Stored as a filter option rather than under 'expose': Views defines the
+    // expose mapping inline, so there is no schema type to extend there. An
+    // empty list means every period is available, which keeps a separate
+    // on/off switch - and the invalid combination of "on" with an empty list -
+    // out of the configuration.
+    $options['relative_list'] = ['default' => []];
+  }
+
+  /**
+   * Lets the administrator narrow the period list shown to visitors.
+   *
+   * The full option group holds dozens of periods, which is far too many for a
+   * public form. This mirrors what Views already offers for operators: tick a
+   * box and pick the handful that make sense for this view, for instance the
+   * current, previous and next fiscal year.
+   */
+  protected function relativeDateExposeForm(&$form, FormStateInterface $form_state) {
+    $options = $this->getRelativeDateOptions();
+    if (!$options) {
+      return;
+    }
+    $form['expose']['relative_list'] = [
+      '#type' => 'select',
+      '#title' => $this->t('Restrict periods to'),
+      '#parents' => ['options', 'relative_list'],
+      '#default_value' => $this->options['relative_list'] ?? [],
+      '#options' => $options,
+      '#multiple' => TRUE,
+      '#size' => 10,
+      '#description' => $this->t('The only periods presented to the user will be the ones selected here. Selecting none will make all of them available.'),
+      '#states' => [
+        'visible' => [
+          ':input[name="options[value][type]"]' => ['value' => static::RELATIVE_TYPE],
+        ],
+      ],
+    ];
+  }
+
+  /**
+   * The periods to offer, narrowed down to what the exposed filter allows.
+   *
+   * @return array
+   *   Select options, grouped by unit.
+   */
+  protected function getExposedRelativeDateOptions() {
+    $options = $this->getRelativeDateOptions();
+    $toegestaan = array_filter((array) ($this->options['relative_list'] ?? []));
+    if (!$toegestaan) {
+      // Nothing picked means no restriction, same as Views does for operators.
+      return $options;
+    }
+    // Keep the configured period itself available, so a default that is no
+    // longer in the list cannot silently stop working.
+    $huidig = $this->options['value']['relative'] ?? '';
+    $uit = [];
+    foreach ($options as $groep => $keuzes) {
+      foreach ($keuzes as $term => $label) {
+        if (in_array($term, $toegestaan, TRUE) || $term === $huidig) {
+          $uit[$groep][$term] = $label;
+        }
+      }
+    }
+
+    return $uit;
+  }
+
+  /**
+   * Reads the exposed input for a relative period.
+   *
+   * @return bool
+   *   Whether the filter should be applied.
+   */
+  protected function acceptRelativeDateInput($input) {
+    $identifier = $this->options['expose']['identifier'];
+    $value = $input[$identifier] ?? NULL;
+    if (is_array($value)) {
+      $value = $value['relative'] ?? NULL;
+    }
+    if ($value === NULL || $value === '' || $value === 'All') {
+      // Nothing picked: the configured period keeps applying, the same way the
+      // "offset" type applies its configured offset when the form was not
+      // submitted. That keeps a seasonal list showing its season instead of
+      // silently widening to everything.
+      $value = $this->options['value']['relative'] ?? '';
+    }
+    $this->value['type'] = static::RELATIVE_TYPE;
+    $this->value['relative'] = $value;
+
+    return $value !== '';
+  }
+
+  /**
+   * The admin summary for a relative period.
+   *
+   * @return string
+   *   The summary.
+   */
+  protected function relativeDateAdminSummary() {
+    $options = OptGroup::flattenOptions($this->getRelativeDateOptions());
+    $period = $this->value['relative'] ?? '';
+
+    return $this->operator . ' ' . ($options[$period] ?? $period);
+  }
+
+  /**
+   * Adds the condition for a "between" operator on a relative period.
+   *
+   * @param string $field
+   *   The column.
+   * @param array $boundaries
+   *   The [from, to] pair, either of which may be NULL.
+   */
+  protected function relativeDateOpBetween($field, array $boundaries) {
+    [$from, $to] = $boundaries;
+    $field = $this->formatRelativeField($field);
+    $negate = $this->operator === 'not between';
+
+    if ($from !== NULL && $to !== NULL) {
+      $operator = $negate ? 'NOT BETWEEN' : 'BETWEEN';
+      $this->query->addWhereExpression($this->options['group'], "$field $operator $from AND $to");
+    }
+    elseif ($from !== NULL) {
+      // An open ended period, for instance "greater than 2 years ago".
+      $this->query->addWhereExpression($this->options['group'], $negate ? "$field < $from" : "$field >= $from");
+    }
+    else {
+      $this->query->addWhereExpression($this->options['group'], $negate ? "$field > $to" : "$field <= $to");
+    }
+  }
+
+  /**
+   * Adds the condition for a single value operator on a relative period.
+   *
+   * @param string $field
+   *   The column.
+   * @param array $boundaries
+   *   The [from, to] pair, either of which may be NULL.
+   */
+  protected function relativeDateOpSimple($field, array $boundaries) {
+    [$from, $to] = $boundaries;
+    $field = $this->formatRelativeField($field);
+
+    // The comparison operators are measured against the boundary they point
+    // at, so "< this fiscal year" is everything before the fiscal year starts
+    // and "<=" everything up to the moment it ends.
+    switch ($this->operator) {
+      case '<':
+      case '>=':
+        $boundary = $from ?? $to;
+        $this->query->addWhereExpression($this->options['group'], "$field $this->operator $boundary");
+        return;
+
+      case '>':
+      case '<=':
+        $boundary = $to ?? $from;
+        $this->query->addWhereExpression($this->options['group'], "$field $this->operator $boundary");
+        return;
+    }
+
+    // What is left is "=" and "!=", which for a period mean "falls inside it"
+    // and "falls outside it".
+    $negate = $this->operator === '!=';
+    if ($from !== NULL && $to !== NULL) {
+      $operator = $negate ? 'NOT BETWEEN' : 'BETWEEN';
+      $this->query->addWhereExpression($this->options['group'], "$field $operator $from AND $to");
+    }
+    elseif ($from !== NULL) {
+      $this->query->addWhereExpression($this->options['group'], $negate ? "$field < $from" : "$field >= $from");
+    }
+    else {
+      $this->query->addWhereExpression($this->options['group'], $negate ? "$field > $to" : "$field <= $to");
+    }
+  }
+
+  /**
+   * The cache contexts a relative period adds.
+   *
+   * @return string[]
+   *   The cache contexts.
+   */
+  protected function relativeDateCacheContexts() {
+    return $this->isRelativeDate() ? ['civicrm_date'] : [];
+  }
+
+  /**
+   * Shows nothing when a configured period cannot be resolved.
+   *
+   * Dropping the condition would silently widen the view to every period, and
+   * nobody notices a list that is too long - a visibly empty list is safer
+   * than one that quietly shows the wrong season.
+   *
+   * @param string $field
+   *   The column, for the log message.
+   *
+   * @return bool
+   *   TRUE when the caller should stop; FALSE to carry on as a normal filter.
+   */
+  protected function relativeDateFailClosed($field) {
+    if (!$this->isRelativeDate()) {
+      return FALSE;
+    }
+    $this->query->addWhereExpression($this->options['group'], '1 = 0');
+    \Drupal::logger('civicrm_views_relative_date')->error(
+      'The relative period %period on filter %field is unknown to CiviCRM or resolves to no date range, so the view shows nothing until this is corrected.',
+      [
+        '%period' => $this->value['relative'] ?? '',
+        '%field' => $field,
+      ]
+    );
+
+    return TRUE;
+  }
+
+  /**
+   * Whether this filter is configured to use a relative CiviCRM period.
+   *
+   * @return bool
+   *   TRUE when the value type is a relative period.
+   */
+  protected function isRelativeDate() {
+    if ($this->isAGroup() && is_array($this->group_info)) {
+      return ($this->group_info['type'] ?? '') === static::RELATIVE_TYPE;
+    }
+
+    return ($this->value['type'] ?? $this->options['value']['type'] ?? '') === static::RELATIVE_TYPE;
+  }
+
+  /**
+   * The boundaries of the configured relative period, ready for the query.
+   *
+   * @return array|null
+   *   A [from, to] pair of formatted expressions, either of which may be NULL
+   *   for an open ended period; NULL when this filter does not use a relative
+   *   period or CiviCRM cannot resolve it.
+   */
+  protected function getRelativeDateBoundaries() {
+    if (!$this->isRelativeDate()) {
+      return NULL;
+    }
+    $period = $this->value['relative'] ?? '';
+    if ($period === '' || !$this->initializeCivicrm()) {
+      return NULL;
+    }
+
+    [$from, $to] = \CRM_Utils_Date::getFromTo($period);
+    $from = $this->parseCivicrmDate($from);
+    $to = $this->parseCivicrmDate($to);
+    if ($from === NULL && $to === NULL) {
+      return NULL;
+    }
+
+    return [
+      $from === NULL ? NULL : $this->formatRelativeDate($from),
+      $to === NULL ? NULL : $this->formatRelativeDate($to),
+    ];
+  }
+
+  /**
+   * Turns a CiviCRM YmdHis stamp into a plain date string.
+   *
+   * @param mixed $stamp
+   *   A date as returned by CRM_Utils_Date::getFromTo().
+   *
+   * @return string|null
+   *   The date as 'Y-m-d H:i:s', or NULL when there is none.
+   */
+  protected function parseCivicrmDate($stamp) {
+    $stamp = (string) $stamp;
+    if (!preg_match('/^\d{14}$/', $stamp)) {
+      return NULL;
+    }
+
+    // CiviCRM returns the stamp in its own local time and the column holds
+    // local time as well, so only the separators are inserted. Going through a
+    // date object would reinterpret the string in PHP's default time zone and
+    // could shift it by hours.
+    return sprintf('%s-%s-%s %s:%s:%s',
+      substr($stamp, 0, 4),
+      substr($stamp, 4, 2),
+      substr($stamp, 6, 2),
+      substr($stamp, 8, 2),
+      substr($stamp, 10, 2),
+      substr($stamp, 12, 2)
+    );
+  }
+
+  /**
+   * The relative periods CiviCRM currently offers, grouped by unit.
+   *
+   * The list is read from CiviCRM rather than hard coded, so periods an
+   * administrator adds or disables are reflected here. Periods that resolve to
+   * no boundary at all are left out: picking one would silently drop the
+   * condition from the query.
+   *
+   * @return array
+   *   Select options, keyed by CiviCRM term.
+   */
+  protected function getRelativeDateOptions() {
+    if ($this->relativeDateOptions !== NULL) {
+      return $this->relativeDateOptions;
+    }
+    $this->relativeDateOptions = [];
+    if (!$this->initializeCivicrm()) {
+      return $this->relativeDateOptions;
+    }
+
+    $per_unit = [];
+    foreach ((array) \CRM_Core_OptionGroup::values(static::RELATIVE_OPTION_GROUP) as $term => $label) {
+      [$from, $to] = \CRM_Utils_Date::getFromTo((string) $term);
+      if ($this->parseCivicrmDate($from) === NULL && $this->parseCivicrmDate($to) === NULL) {
+        continue;
+      }
+      $unit = explode('.', (string) $term, 2)[1] ?? '';
+      $per_unit[$unit][(string) $term] = $label;
+    }
+    ksort($per_unit);
+    foreach ($per_unit as $unit => $terms) {
+      $this->relativeDateOptions[(string) ucfirst(str_replace('_', ' ', (string) $unit))] = $terms;
+    }
+
+    return $this->relativeDateOptions;
+  }
+
+  /**
+   * Boots CiviCRM, if it is available at all.
+   *
+   * @return bool
+   *   TRUE when the CiviCRM classes used here can be called.
+   */
+  protected function initializeCivicrm() {
+    if (empty($this->civicrm)) {
+      return FALSE;
+    }
+    $this->civicrm->initialize();
+
+    return class_exists('\CRM_Utils_Date') && class_exists('\CRM_Core_OptionGroup');
+  }
+
+}

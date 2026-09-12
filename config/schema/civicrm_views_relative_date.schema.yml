@@ -1,0 +1,37 @@
+views.filter.civicrm_relative_date:
+  type: views.filter.date
+  label: 'Date'
+  mapping:
+    relative_list:
+      type: sequence
+      label: 'Restrict periods to'
+      sequence:
+        type: string
+        label: 'Relative period'
+
+views.filter_value.civicrm_relative_date:
+  type: views.filter_value.date
+  label: 'Date'
+  mapping:
+    relative:
+      type: string
+      label: 'Relative period'
+
+views.filter.civicrm_relative_datetime:
+  type: views.filter.date
+  label: 'Date'
+  mapping:
+    relative_list:
+      type: sequence
+      label: 'Restrict periods to'
+      sequence:
+        type: string
+        label: 'Relative period'
+
+views.filter_value.civicrm_relative_datetime:
+  type: views.filter_value.date
+  label: 'Date'
+  mapping:
+    relative:
+      type: string
+      label: 'Relative period'

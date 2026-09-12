@@ -1,0 +1,10 @@
+services:
+  cache_context.civicrm_date:
+    class: Drupal\civicrm_views_relative_date\Cache\Context\CivicrmDateCacheContext
+    arguments: ['@civicrm']
+    tags:
+      - { name: cache.context }
+
+  Drupal\civicrm_views_relative_date\Hook\ViewsHooks:
+    class: Drupal\civicrm_views_relative_date\Hook\ViewsHooks
+    autowire: true

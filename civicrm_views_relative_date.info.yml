@@ -1,0 +1,9 @@
+name: 'CiviCRM Views relative date'
+type: module
+description: 'Laat Views-datumfilters vergelijken met een relatieve periode uit CiviCRM, zoals het lopende boekjaar.'
+package: CiviCRM
+core_version_requirement: ^11
+dependencies:
+  - drupal:views
+  - drupal:datetime
+  - civicrm_entity:civicrm_entity
