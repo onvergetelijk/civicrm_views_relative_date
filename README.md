@@ -67,3 +67,18 @@ Wordt route 1 gekozen, dan is het belangrijk te weten dat de plugin-id's
 zijn vastgelegd. Views kiest zijn handler weliswaar uit de views-data en niet
 uit `plugin_id`, dus een wisseling werkt vanzelf, maar het configschema wordt
 wél op `plugin_id` gezocht.
+
+## Over de labels van de perioden
+
+De teksten in de keuzelijst komen uit `civicrm_option_value.label` van de
+optiegroep, niet uit de code. Ze worden alleen vertaald wanneer je
+`CRM_Core_OptionGroup::values()` met `$localize = TRUE` aanroept; deze module
+doet dat. Zonder die vlag krijg je de rauwe databasewaarde, ook als er een
+vertaling voor bestaat.
+
+Van de boekjaartermen ontbreekt voor een deel nog een Nederlandse vertaling in
+CiviCRM zelf, bijvoorbeeld "This and previous fiscal year" en "Year prior to
+previous fiscal year". Dat is geen zaak van deze module en ook niet van de
+database: die vertalingen horen thuis in de CiviCRM-vertalingen op Transifex,
+waarna ze via de l10n-tar meekomen. De `.mo`-bestanden zelf zijn gegenereerd,
+dus een pull request daarop heeft geen zin.

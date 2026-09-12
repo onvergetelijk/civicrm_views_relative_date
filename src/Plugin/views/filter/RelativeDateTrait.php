@@ -462,7 +462,9 @@ trait RelativeDateTrait {
     }
 
     $per_unit = [];
-    foreach ((array) \CRM_Core_OptionGroup::values(static::RELATIVE_OPTION_GROUP) as $term => $label) {
+    // De vierde parameter is $localize: zonder die vlag komt het label rauw uit
+    // de database, ook als er een vertaling voor bestaat.
+    foreach ((array) \CRM_Core_OptionGroup::values(static::RELATIVE_OPTION_GROUP, FALSE, FALSE, TRUE) as $term => $label) {
       [$from, $to] = \CRM_Utils_Date::getFromTo((string) $term);
       if ($this->parseCivicrmDate($from) === NULL && $this->parseCivicrmDate($to) === NULL) {
         continue;
