@@ -1,0 +1,10 @@
+{
+    "name": "onvergetelijk/civicrm_views_relative_date",
+    "type": "drupal-custom-module",
+    "description": "Views-datumfilters vergelijken met een relatieve periode uit CiviCRM, zoals het lopende boekjaar.",
+    "license": "GPL-2.0-or-later",
+    "require": {
+        "drupal/core": "^11",
+        "drupal/civicrm_entity": "*"
+    }
+}
