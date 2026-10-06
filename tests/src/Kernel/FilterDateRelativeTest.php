@@ -109,9 +109,12 @@ final class FilterDateRelativeTest extends KernelHandlerTestBase {
     $this->assertSame($expected_year . '0701000000', (string) $from);
     $this->assertSame(($expected_year + 1) . '0630235959', (string) $to);
 
-    // And the filter uses that window: the contact dated 15 June of this
-    // calendar year falls in the fiscal year that started in July last year.
-    $expected = (int) date('n') >= 7 ? ['Previous year'] : ['This year'];
+    // And the filter uses that window. The contacts are dated 15 June of the
+    // previous, this and next calendar year. Before July the current fiscal
+    // year runs from July last year to June this year and holds "This year";
+    // from July on it runs from July this year to June next year and holds
+    // "Next year".
+    $expected = (int) date('n') >= 7 ? ['Next year'] : ['This year'];
     $this->assertPeriodResult('this.fiscal_year', '=', $expected, FALSE);
   }
 
