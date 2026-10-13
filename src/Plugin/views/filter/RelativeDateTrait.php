@@ -38,6 +38,23 @@ trait RelativeDateTrait {
   const RELATIVE_OPTION_GROUP = 'relative_date_filters';
 
   /**
+   * Own period: the fiscal year that will be current three weeks from now.
+   *
+   * Until three weeks before the fiscal year ends this is the current fiscal
+   * year, after that the next one. A block about "this year's camp" thus makes
+   * way for next season before the year turns, instead of showing last summer
+   * until the very last day (Richard, 13-10-2026). CiviCRM has no such term,
+   * so this module resolves it itself from this.fiscal_year and
+   * next.fiscal_year; the fiscalYearStart setting stays leading.
+   */
+  const FISCAL_YEAR_AHEAD = 'ahead_3_weeks.fiscal_year';
+
+  /**
+   * How far ahead FISCAL_YEAR_AHEAD looks.
+   */
+  const FISCAL_YEAR_AHEAD_LEAD = '+3 weeks';
+
+  /**
    * The CiviCRM service.
    *
    * @var \Drupal\civicrm\Civicrm
@@ -399,7 +416,7 @@ trait RelativeDateTrait {
       return NULL;
     }
 
-    [$from, $to] = \CRM_Utils_Date::getFromTo($period);
+    [$from, $to] = $this->resolvePeriod($period);
     $from = $this->parseCivicrmDate($from);
     $to = $this->parseCivicrmDate($to);
     if ($from === NULL && $to === NULL) {
@@ -410,6 +427,35 @@ trait RelativeDateTrait {
       $from === NULL ? NULL : $this->formatRelativeDate($from),
       $to === NULL ? NULL : $this->formatRelativeDate($to),
     ];
+  }
+
+  /**
+   * Resolves a period term to CiviCRM's [from, to] stamps.
+   *
+   * Every term goes to CRM_Utils_Date::getFromTo(), except FISCAL_YEAR_AHEAD:
+   * that is this.fiscal_year, unless it ends before FISCAL_YEAR_AHEAD_LEAD
+   * from now, then next.fiscal_year.
+   *
+   * @param string $period
+   *   A CiviCRM relative date term, or FISCAL_YEAR_AHEAD.
+   * @param int|null $now
+   *   The moment to resolve against; NULL for now. For tests.
+   *
+   * @return array
+   *   A [from, to] pair as returned by CRM_Utils_Date::getFromTo().
+   */
+  protected function resolvePeriod($period, $now = NULL) {
+    if ($period !== static::FISCAL_YEAR_AHEAD) {
+      return \CRM_Utils_Date::getFromTo($period);
+    }
+    $now = $now ?? \Drupal::time()->getRequestTime();
+    [$from, $to] = \CRM_Utils_Date::getFromTo('this.fiscal_year');
+    $einde = $this->parseCivicrmDate($to);
+    if ($einde !== NULL && strtotime(static::FISCAL_YEAR_AHEAD_LEAD, $now) > strtotime($einde)) {
+      return \CRM_Utils_Date::getFromTo('next.fiscal_year');
+    }
+
+    return [$from, $to];
   }
 
   /**
@@ -471,6 +517,11 @@ trait RelativeDateTrait {
       }
       $unit = explode('.', (string) $term, 2)[1] ?? '';
       $per_unit[$unit][(string) $term] = $label;
+    }
+    // The own period sits with the other fiscal years. Its label is Dutch like
+    // the CiviCRM labels on this site.
+    if (isset($per_unit['fiscal_year'])) {
+      $per_unit['fiscal_year'][static::FISCAL_YEAR_AHEAD] = 'Dit boekjaar, vanaf 3 weken voor het einde het volgende';
     }
     ksort($per_unit);
     foreach ($per_unit as $unit => $terms) {

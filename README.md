@@ -82,3 +82,13 @@ previous fiscal year". Dat is geen zaak van deze module en ook niet van de
 database: die vertalingen horen thuis in de CiviCRM-vertalingen op Transifex,
 waarna ze via de l10n-tar meekomen. De `.mo`-bestanden zelf zijn gegenereerd,
 dus een pull request daarop heeft geen zin.
+
+## Eigen periode: dit boekjaar, 3 weken vooruit (13-10-2026)
+
+Naast de CiviCRM-lijst biedt de module één eigen term,
+`ahead_3_weeks.fiscal_year` (*"Dit boekjaar, vanaf 3 weken voor het einde het
+volgende"*). Tot drie weken voor het einde van het boekjaar is dat het lopende
+boekjaar, daarna het volgende. Een blok over "het kamp van dit jaar" maakt zo al
+voor de jaarwisseling plaats voor het nieuwe seizoen, in plaats van tot de laatste
+dag de afgelopen zomer te tonen. Eerste gebruiker: `civicrm_participant` /
+`blk_event_deel` (blok "Aanmelding <jaar>" op /account).
