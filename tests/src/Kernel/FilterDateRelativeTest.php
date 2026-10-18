@@ -55,13 +55,62 @@ final class FilterDateRelativeTest extends KernelHandlerTestBase {
     $this->assertArrayHasKey('this.year', $flat);
     $this->assertArrayHasKey('previous.year', $flat);
     $this->assertArrayHasKey('this.fiscal_year', $flat);
+    // This module's own term, offered next to CiviCRM's.
+    $this->assertArrayHasKey($handler::FISCAL_YEAR_AHEAD, $flat);
 
     // A period without any boundary would silently drop the condition from the
-    // query, so it must not be offered.
+    // query, so it must not be offered. Resolving goes through the filter and
+    // not straight to CiviCRM: FISCAL_YEAR_AHEAD is ours, and CiviCRM returns
+    // nothing for a term it does not know.
+    $resolve = new \ReflectionMethod($handler, 'resolvePeriod');
+    $resolve->setAccessible(TRUE);
     foreach (array_keys($flat) as $period) {
-      [$from, $to] = \CRM_Utils_Date::getFromTo($period);
+      [$from, $to] = $resolve->invoke($handler, $period);
       $this->assertTrue(!empty($from) || !empty($to), "Period $period resolves to a boundary.");
     }
+  }
+
+  /**
+   * Tests that the own fiscal year period looks ahead near the year's end.
+   *
+   * The point of this period is that a block about "this year's camp" makes
+   * way for next season three weeks before the fiscal year turns, instead of
+   * showing last summer until the very last day. That switch is the whole
+   * feature, and it only shows itself on three days of the year, so it is
+   * resolved against a fixed moment here rather than against the clock.
+   */
+  public function testFiscalYearAheadSwitchesBeforeTheYearEnds() {
+    $view = Views::getView('test_view');
+    $view->setDisplay();
+    $handler = $this->getFilterHandler($view, ['type' => 'civicrm_relative', 'relative' => 'this.year'], '=');
+
+    $resolve = new \ReflectionMethod($handler, 'resolvePeriod');
+    $resolve->setAccessible(TRUE);
+
+    \Civi::settings()->set('fiscalYearStart', ['M' => 11, 'd' => 1]);
+    \CRM_Core_Config::singleton(TRUE, TRUE);
+
+    $huidig = \CRM_Utils_Date::getFromTo('this.fiscal_year');
+    $volgend = \CRM_Utils_Date::getFromTo('next.fiscal_year');
+    $this->assertNotSame($huidig, $volgend, 'This and next fiscal year are the same window.');
+
+    // The moments are measured back from the real end of the fiscal year.
+    // resolvePeriod() reads that end from the clock, so fixed dates would make
+    // this test go red by itself after the year turns (see the fiscal year
+    // pitfall in /usr/local/bin/testing/README.md).
+    $einde = \DateTime::createFromFormat('YmdHis', $huidig[1])->getTimestamp();
+
+    // Well inside the fiscal year: the current one.
+    $ruim = $resolve->invoke($handler, $handler::FISCAL_YEAR_AHEAD, strtotime('-3 months', $einde));
+    $this->assertSame($huidig, $ruim, 'Mid-year the period is not the current fiscal year.');
+
+    // Four weeks out is still more than the three week lead.
+    $net = $resolve->invoke($handler, $handler::FISCAL_YEAR_AHEAD, strtotime('-4 weeks', $einde));
+    $this->assertSame($huidig, $net, 'Four weeks before the end it already looks ahead.');
+
+    // Within three weeks of the end: next season.
+    $dichtbij = $resolve->invoke($handler, $handler::FISCAL_YEAR_AHEAD, strtotime('-1 week', $einde));
+    $this->assertSame($volgend, $dichtbij, 'Within three weeks of the end it does not look ahead.');
   }
 
   /**
