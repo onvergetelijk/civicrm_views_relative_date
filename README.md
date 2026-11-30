@@ -92,3 +92,7 @@ boekjaar, daarna het volgende. Een blok over "het kamp van dit jaar" maakt zo al
 voor de jaarwisseling plaats voor het nieuwe seizoen, in plaats van tot de laatste
 dag de afgelopen zomer te tonen. Eerste gebruiker: `civicrm_participant` /
 `blk_event_deel` (blok "Aanmelding <jaar>" op /account).
+
+## License
+
+GPL-2.0-or-later, see [LICENSE.txt](LICENSE.txt).
