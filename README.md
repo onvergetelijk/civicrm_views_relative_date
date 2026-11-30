@@ -96,3 +96,7 @@ dag de afgelopen zomer te tonen. Eerste gebruiker: `civicrm_participant` /
 ## License
 
 GPL-2.0-or-later, see [LICENSE.txt](LICENSE.txt).
+
+---
+
+<sub>Powered by <a href="https://termius.com/"><img src="https://www.onvergetelijk.nl/sites/default/files/ozkimages/logospartners/termius.png" alt="Termius" height="14" align="absmiddle"></a>, the SSH client for teams we use to manage our servers. <a href="https://www.onvergetelijk.nl/overons/sponsoren">Our sponsors</a></sub>
