@@ -148,15 +148,24 @@ trait RelativeDateTrait {
       // everything after the current fiscal year ends.
       $identifier = $this->options['expose']['identifier'];
       $element['#options'] = $this->getExposedRelativeDateOptions();
+      // With a configured period the empty choice is never what is applied:
+      // ::acceptRelativeDateInput() falls back to that period. Offering it
+      // showed "- Any period -" while the view filtered on the default.
+      if (($this->options['value']['relative'] ?? '') !== '') {
+        unset($element['#empty_option']);
+      }
       $form['value'] = $element + ['#title' => ''];
 
       // Seed the input with the configured period, but never with a value that
       // is not in #options: Views prepends its own "- Any -" entry with the key
       // "All", and anything outside the list fails form validation. That would
       // drop the entire exposed form, and with it this condition - leaving the
-      // view showing everything instead of one season.
+      // view showing everything instead of one season. Views itself fills the
+      // input of every exposed filter with an empty string when the request
+      // has none, so an empty string and "All" count as unset too.
       $user_input = $form_state->getUserInput();
-      if (!isset($user_input[$identifier])) {
+      $invoer = $user_input[$identifier] ?? NULL;
+      if ($invoer === NULL || $invoer === '' || $invoer === 'All') {
         $periode = $this->value['relative'] ?? ($this->options['value']['relative'] ?? '');
         $keuzes = OptGroup::flattenOptions($element['#options']);
         $user_input[$identifier] = isset($keuzes[$periode]) ? $periode : 'All';
@@ -178,6 +187,11 @@ trait RelativeDateTrait {
     // on/off switch - and the invalid combination of "on" with an empty list -
     // out of the configuration.
     $options['relative_list'] = ['default' => []];
+    // Own labels for the periods shown to visitors, one "period|label" per
+    // line. CiviCRM's labels are shared by every search form and partly
+    // untranslated ("Year prior to previous fiscal year"), and Better Exposed
+    // Filters cannot rewrite them because a date filter sits in a wrapper.
+    $options['relative_labels'] = ['default' => ''];
   }
 
   /**
@@ -208,30 +222,79 @@ trait RelativeDateTrait {
         ],
       ],
     ];
+    $form['expose']['relative_labels'] = [
+      '#type' => 'textarea',
+      '#title' => $this->t('Period labels'),
+      '#parents' => ['options', 'relative_labels'],
+      '#default_value' => $this->options['relative_labels'] ?? '',
+      '#rows' => 4,
+      '#description' => $this->t('One "period|label" per line, for instance "this.fiscal_year|This year". Periods without a line keep the label from CiviCRM.'),
+      '#states' => [
+        'visible' => [
+          ':input[name="options[value][type]"]' => ['value' => static::RELATIVE_TYPE],
+        ],
+      ],
+    ];
+  }
+
+  /**
+   * The own labels for periods, keyed by period.
+   *
+   * @return string[]
+   *   Labels keyed by period; empty when none are configured.
+   */
+  protected function getRelativeDateLabels() {
+    $labels = [];
+    foreach (preg_split('/\R/', (string) ($this->options['relative_labels'] ?? '')) as $line) {
+      if (!str_contains($line, '|')) {
+        continue;
+      }
+      [$period, $label] = array_map('trim', explode('|', $line, 2));
+      if ($period !== '' && $label !== '') {
+        $labels[$period] = $label;
+      }
+    }
+    return $labels;
   }
 
   /**
    * The periods to offer, narrowed down to what the exposed filter allows.
    *
+   * A restricted list is returned flat and in the configured order: a handful
+   * of periods reads better as "this year, last year, ever" than sorted per
+   * unit under a group heading. Own labels replace CiviCRM's.
+   *
    * @return array
-   *   Select options, grouped by unit.
+   *   Select options, grouped by unit when the list is not restricted.
    */
   protected function getExposedRelativeDateOptions() {
     $options = $this->getRelativeDateOptions();
-    $toegestaan = array_filter((array) ($this->options['relative_list'] ?? []));
+    $labels = $this->getRelativeDateLabels();
+    $toegestaan = array_values(array_filter((array) ($this->options['relative_list'] ?? [])));
     if (!$toegestaan) {
       // Nothing picked means no restriction, same as Views does for operators.
+      foreach ($options as $groep => $keuzes) {
+        foreach (array_keys($keuzes) as $term) {
+          if (isset($labels[$term])) {
+            $options[$groep][$term] = $labels[$term];
+          }
+        }
+      }
       return $options;
     }
     // Keep the configured period itself available, so a default that is no
     // longer in the list cannot silently stop working.
     $huidig = $this->options['value']['relative'] ?? '';
+    if ($huidig !== '' && !in_array($huidig, $toegestaan, TRUE)) {
+      array_unshift($toegestaan, $huidig);
+    }
+    $flat = OptGroup::flattenOptions($options);
     $uit = [];
-    foreach ($options as $groep => $keuzes) {
-      foreach ($keuzes as $term => $label) {
-        if (in_array($term, $toegestaan, TRUE) || $term === $huidig) {
-          $uit[$groep][$term] = $label;
-        }
+    foreach ($toegestaan as $term) {
+      // A period that CiviCRM no longer knows (or that resolves to nothing,
+      // see ::getRelativeDateOptions()) is not offered.
+      if (isset($flat[$term])) {
+        $uit[$term] = $labels[$term] ?? $flat[$term];
       }
     }
 

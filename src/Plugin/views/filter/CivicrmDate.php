@@ -85,6 +85,21 @@ class CivicrmDate extends CivicrmEntityDate {
 
   /**
    * {@inheritdoc}
+   *
+   * Same as CivicrmDateTime: without this a required exposed filter on a
+   * relative period ran core's date validation on a plain string and failed
+   * with a TypeError.
+   */
+  public function validateExposed(&$form, FormStateInterface $form_state): void {
+    if ($this->isRelativeDate()) {
+      // The exposed element is a select of known periods.
+      return;
+    }
+    parent::validateExposed($form, $form_state);
+  }
+
+  /**
+   * {@inheritdoc}
    */
   protected function hasValidGroupedValue(array $group) {
     if (($group['value']['type'] ?? '') === static::RELATIVE_TYPE) {

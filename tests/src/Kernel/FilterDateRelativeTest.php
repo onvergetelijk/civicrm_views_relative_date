@@ -2,6 +2,7 @@
 
 namespace Drupal\Tests\civicrm_views_relative_date\Kernel;
 
+use Drupal\Core\Form\FormState;
 use Drupal\Core\Form\OptGroup;
 use Drupal\Tests\civicrm_entity\Kernel\Handler\KernelHandlerTestBase;
 use Drupal\views\Views;
@@ -197,6 +198,51 @@ final class FilterDateRelativeTest extends KernelHandlerTestBase {
 
     $this->assertSame($expected, $actual, "Period $period with operator $operator.");
     $view->destroy();
+  }
+
+  /**
+   * Tests the exposed period list: own labels, configured order, no "any".
+   */
+  public function testExposedListUsesOwnLabelsAndOrder() {
+    $view = Views::getView('test_view');
+    $view->setDisplay();
+    $handler = $this->getFilterHandler($view, ['type' => 'civicrm_relative', 'relative' => 'this.fiscal_year'], '=');
+    $handler->options['relative_list'] = ['this.fiscal_year', 'previous.fiscal_year', 'this_10.fiscal_year'];
+    $handler->options['relative_labels'] = "this.fiscal_year|Dit jaar\r\nprevious.fiscal_year | Vorig jaar\nkapot zonder streep\nthis_10.fiscal_year|Ooit";
+
+    $method = new \ReflectionMethod($handler, 'getExposedRelativeDateOptions');
+    $method->setAccessible(TRUE);
+    $this->assertSame([
+      'this.fiscal_year' => 'Dit jaar',
+      'previous.fiscal_year' => 'Vorig jaar',
+      'this_10.fiscal_year' => 'Ooit',
+    ], $method->invoke($handler));
+
+    // The configured period stays available even when it is left out of the
+    // list, and a period without an own label keeps CiviCRM's.
+    $handler->options['relative_list'] = ['previous.fiscal_year'];
+    $handler->options['relative_labels'] = '';
+    $options = $method->invoke($handler);
+    $this->assertSame(['this.fiscal_year', 'previous.fiscal_year'], array_keys($options));
+    $this->assertNotSame('', $options['previous.fiscal_year']);
+
+    // Exposed, the select offers no empty choice and shows the configured
+    // period when the request carries an empty value - which is what Views
+    // puts in the input of every exposed filter that was not submitted.
+    $handler->options['exposed'] = TRUE;
+    $handler->options['expose']['identifier'] = 'periode';
+    $handler->options['relative_list'] = ['this.fiscal_year', 'previous.fiscal_year'];
+    $value_form = new \ReflectionMethod($handler, 'valueForm');
+    $value_form->setAccessible(TRUE);
+    foreach (['', 'All'] as $leeg) {
+      $form = [];
+      $form_state = new FormState();
+      $form_state->set('exposed', TRUE);
+      $form_state->setUserInput(['periode' => $leeg]);
+      $value_form->invokeArgs($handler, [&$form, $form_state]);
+      $this->assertArrayNotHasKey('#empty_option', $form['value']);
+      $this->assertSame('this.fiscal_year', $form_state->getUserInput()['periode']);
+    }
   }
 
   /**

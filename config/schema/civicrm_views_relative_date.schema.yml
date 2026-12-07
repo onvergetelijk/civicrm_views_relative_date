@@ -8,6 +8,9 @@ views.filter.civicrm_relative_date:
       sequence:
         type: string
         label: 'Relative period'
+    relative_labels:
+      type: string
+      label: 'Period labels'
 
 views.filter_value.civicrm_relative_date:
   type: views.filter_value.date
@@ -27,6 +30,9 @@ views.filter.civicrm_relative_datetime:
       sequence:
         type: string
         label: 'Relative period'
+    relative_labels:
+      type: string
+      label: 'Period labels'
 
 views.filter_value.civicrm_relative_datetime:
   type: views.filter_value.date
