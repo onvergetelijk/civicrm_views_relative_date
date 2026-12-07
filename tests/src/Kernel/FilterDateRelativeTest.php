@@ -207,15 +207,16 @@ final class FilterDateRelativeTest extends KernelHandlerTestBase {
     $view = Views::getView('test_view');
     $view->setDisplay();
     $handler = $this->getFilterHandler($view, ['type' => 'civicrm_relative', 'relative' => 'this.fiscal_year'], '=');
-    $handler->options['relative_list'] = ['this.fiscal_year', 'previous.fiscal_year', 'this_10.fiscal_year'];
-    $handler->options['relative_labels'] = "this.fiscal_year|Dit jaar\r\nprevious.fiscal_year | Vorig jaar\nkapot zonder streep\nthis_10.fiscal_year|Ooit";
+    // A period CiviCRM does not know is left out rather than offered.
+    $handler->options['relative_list'] = ['this.fiscal_year', 'previous.fiscal_year', 'bestaat.niet', 'previous_before.fiscal_year'];
+    $handler->options['relative_labels'] = "this.fiscal_year|Dit jaar\r\nprevious.fiscal_year | Vorig jaar\nkapot zonder streep\nprevious_before.fiscal_year|Eervorig jaar";
 
     $method = new \ReflectionMethod($handler, 'getExposedRelativeDateOptions');
     $method->setAccessible(TRUE);
     $this->assertSame([
       'this.fiscal_year' => 'Dit jaar',
       'previous.fiscal_year' => 'Vorig jaar',
-      'this_10.fiscal_year' => 'Ooit',
+      'previous_before.fiscal_year' => 'Eervorig jaar',
     ], $method->invoke($handler));
 
     // The configured period stays available even when it is left out of the
