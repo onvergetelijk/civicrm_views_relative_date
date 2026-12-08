@@ -122,6 +122,45 @@ final class FilterDateRelativeTest extends KernelHandlerTestBase {
    * year from then on. Events are created inside the real current fiscal year,
    * measured from its own start, so the test does not depend on the date.
    */
+  /**
+   * The period FROM_LAST_EVENTEND starts when the last finished event ended.
+   */
+  public function testFromLastEventEndStartsAtLastFinishedEvent() {
+    $view = Views::getView('test_view');
+    $view->setDisplay();
+    $handler = $this->getFilterHandler($view, ['type' => 'civicrm_relative', 'relative' => 'this.year'], '=');
+    $resolve = new \ReflectionMethod($handler, 'resolveFromLastEventEnd');
+    $resolve->setAccessible(TRUE);
+
+    \Civi::settings()->set('fiscalYearStart', ['M' => 11, 'd' => 1]);
+    \CRM_Core_Config::singleton(TRUE, TRUE);
+    $huidig = \CRM_Utils_Date::getFromTo('this.fiscal_year');
+
+    // Without any finished event of the type: this fiscal year.
+    $this->assertSame($huidig, $resolve->invoke($handler, time(), [998]), 'Without a finished event it does not fall back to this fiscal year.');
+
+    // Two camps of type 1, one ending 100 days ago and one 10 days ago; a later activity of type 2.
+    $nu = time();
+    foreach ([[1, '-106 days', '-100 days'], [1, '-16 days', '-10 days'], [2, '-5 days', '-2 days']] as [$type, $start, $einde]) {
+      \Civi\Api4\Event::create(FALSE)->setValues([
+        'title' => "Test $type $einde",
+        'event_type_id' => $type,
+        'start_date' => date('Y-m-d H:i:s', strtotime($start, $nu)),
+        'end_date' => date('Y-m-d H:i:s', strtotime($einde, $nu)),
+        'is_active' => TRUE,
+      ])->execute();
+    }
+
+    // Type 1 only: from the end of the most recent finished camp, open ended.
+    [$van, $tot] = $resolve->invoke($handler, $nu, [1]);
+    $this->assertSame(date('YmdHis', strtotime('-10 days', $nu)), $van, 'The period does not start at the end of the last finished camp.');
+    $this->assertNull($tot, 'The period is not open ended.');
+    // A camp that has not ended yet does not count.
+    $this->assertSame(date('YmdHis', strtotime('-100 days', $nu)), $resolve->invoke($handler, strtotime('-50 days', $nu), [1])[0], 'An event that had not ended yet was counted.');
+    // Counting type 2 too, the later activity moves the start.
+    $this->assertSame(date('YmdHis', strtotime('-2 days', $nu)), $resolve->invoke($handler, $nu, [1, 2])[0], 'A later finished event of a counted type did not move the start.');
+  }
+
   public function testUntilEventEndSwitchesAfterLastEvent() {
     $view = Views::getView('test_view');
     $view->setDisplay();

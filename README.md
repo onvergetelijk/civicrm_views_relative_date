@@ -115,3 +115,14 @@ GPL-2.0-or-later, see [LICENSE.txt](LICENSE.txt).
 ---
 
 <sub>Powered by <a href="https://termius.com/"><img src="https://www.onvergetelijk.nl/sites/default/files/ozkimages/logospartners/termius.png" alt="Termius" height="14" align="absmiddle"></a>, the SSH client for teams we use to manage our servers. <a href="https://www.onvergetelijk.nl/overons/sponsoren">Our sponsors</a></sub>
+
+## Eigen periode: sinds het einde van het laatste event (08-12-2026)
+
+`fromlast_eventend.fiscal_year` (*"Sinds het einde van het laatste event"*). Begint op
+het moment dat het laatste afgelopen event van de ingestelde types eindigde en loopt
+open door. Voor werving is dat "het nieuwe seizoen": belangstelling na het laatste
+zomerkamp telt voor volgende zomer, ook als die binnenkwam vóór de boekjaarwissel op
+1 november (Richard, 08-12-2026; aanleiding: een formulier van 24-08). Met "=" houdt
+een filter alles sinds dat moment, met "!=" alles daarvoor. De eventtypes stel je in
+met dezelfde optie als bij `until_eventend` (*Event types that end the season*). Is
+er nog geen afgelopen event van die types, dan valt de periode terug op dit boekjaar.
