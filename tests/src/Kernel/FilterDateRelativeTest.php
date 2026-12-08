@@ -115,6 +115,54 @@ final class FilterDateRelativeTest extends KernelHandlerTestBase {
   }
 
   /**
+   * Tests that the own period moves on once the season's last event is over.
+   *
+   * until_eventend.fiscal_year is the current fiscal year until the last event
+   * of the configured types that starts in it has ended, and the next fiscal
+   * year from then on. Events are created inside the real current fiscal year,
+   * measured from its own start, so the test does not depend on the date.
+   */
+  public function testUntilEventEndSwitchesAfterLastEvent() {
+    $view = Views::getView('test_view');
+    $view->setDisplay();
+    $handler = $this->getFilterHandler($view, ['type' => 'civicrm_relative', 'relative' => 'this.year'], '=');
+    $resolve = new \ReflectionMethod($handler, 'resolveUntilEventEnd');
+    $resolve->setAccessible(TRUE);
+
+    \Civi::settings()->set('fiscalYearStart', ['M' => 11, 'd' => 1]);
+    \CRM_Core_Config::singleton(TRUE, TRUE);
+    $huidig = \CRM_Utils_Date::getFromTo('this.fiscal_year');
+    $volgend = \CRM_Utils_Date::getFromTo('next.fiscal_year');
+    $begin = \DateTime::createFromFormat('YmdHis', $huidig[0])->getTimestamp();
+
+    // Without any event the season cannot have ended: the current year.
+    $this->assertSame($huidig, $resolve->invoke($handler, strtotime('+10 months', $begin), [999]), 'Without events it does not stay in the current fiscal year.');
+
+    // A "camp" of type 1 and a later activity of type 2, both in this year.
+    $kampStart = strtotime('+8 months', $begin);
+    $kampEinde = strtotime('+6 days', $kampStart);
+    $laterEinde = strtotime('+30 days', $kampStart);
+    foreach ([[1, $kampStart, $kampEinde], [2, strtotime('+20 days', $kampStart), $laterEinde]] as [$type, $start, $einde]) {
+      \Civi\Api4\Event::create(FALSE)->setValues([
+        'title' => "Test $type",
+        'event_type_id' => $type,
+        'start_date' => date('Y-m-d H:i:s', $start),
+        'end_date' => date('Y-m-d H:i:s', $einde),
+        'is_active' => TRUE,
+      ])->execute();
+    }
+
+    // Counting only type 1: current year until the camp ends, next year after.
+    $this->assertSame($huidig, $resolve->invoke($handler, strtotime('-1 day', $kampEinde), [1]), 'Before the last camp ends it already moved on.');
+    $this->assertSame($volgend, $resolve->invoke($handler, strtotime('+1 day', $kampEinde), [1]), 'After the last camp ended it did not move on.');
+    // Counting type 2 too, the later activity keeps the current year.
+    $this->assertSame($huidig, $resolve->invoke($handler, strtotime('+1 day', $kampEinde), [1, 2]), 'A later event of a counted type did not keep the current year.');
+    $this->assertSame($volgend, $resolve->invoke($handler, strtotime('+1 day', $laterEinde), [1, 2]), 'After every counted event ended it did not move on.');
+    // No types configured counts every active event.
+    $this->assertSame($huidig, $resolve->invoke($handler, strtotime('+1 day', $kampEinde), []), 'An empty type list did not count every event.');
+  }
+
+  /**
    * Tests the calendar year periods.
    */
   public function testCalendarYear() {

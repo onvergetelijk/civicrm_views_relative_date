@@ -11,6 +11,12 @@ views.filter.civicrm_relative_date:
     relative_labels:
       type: string
       label: 'Period labels'
+    eventend_types:
+      type: sequence
+      label: 'Event types that end the season'
+      sequence:
+        type: string
+        label: 'Event type id'
 
 views.filter_value.civicrm_relative_date:
   type: views.filter_value.date
@@ -33,6 +39,12 @@ views.filter.civicrm_relative_datetime:
     relative_labels:
       type: string
       label: 'Period labels'
+    eventend_types:
+      type: sequence
+      label: 'Event types that end the season'
+      sequence:
+        type: string
+        label: 'Event type id'
 
 views.filter_value.civicrm_relative_datetime:
   type: views.filter_value.date

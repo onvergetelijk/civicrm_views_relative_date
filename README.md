@@ -93,6 +93,21 @@ voor de jaarwisseling plaats voor het nieuwe seizoen, in plaats van tot de laats
 dag de afgelopen zomer te tonen. Eerste gebruiker: `civicrm_participant` /
 `blk_event_deel` (blok "Aanmelding <jaar>" op /account).
 
+## Eigen periode: dit boekjaar tot het laatste event voorbij is (08-12-2026)
+
+`until_eventend.fiscal_year` (*"Dit boekjaar tot het laatste event voorbij is,
+daarna het volgende"*). Het lopende boekjaar, totdat het laatste event dat in dat
+boekjaar begint is afgelopen; vanaf dan het volgende boekjaar. Een lijst met "de
+kampen van dit seizoen" houdt zo het hele seizoen vast zolang het loopt - ook de
+week die al voorbij is - en schuift de dag na het laatste kamp door, in plaats van
+op 1 november of na een vast aantal weken. Zijn er in het lopende boekjaar (nog)
+geen events, dan blijft het het lopende boekjaar.
+
+Welke events meetellen, stel je per filter in (*Event types that end the season*,
+optie `eventend_types`). Zonder keuze telt elk actief event mee; kies voor een
+kamplijst dus de kamptypes, anders schuift de periode pas na het laatste losse
+event door. De omslag volgt de cachecontext `civicrm_date` (per dag).
+
 ## License
 
 GPL-2.0-or-later, see [LICENSE.txt](LICENSE.txt).
