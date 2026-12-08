@@ -83,6 +83,17 @@ trait RelativeDateTrait {
   const FROM_LAST_EVENTEND = 'fromlast_eventend.fiscal_year';
 
   /**
+   * Own period: this season and the previous one.
+   *
+   * Like FROM_LAST_EVENTEND, but starting one season earlier: at the end of the
+   * last event of the configured types in the calendar year before the last
+   * finished one. For follow-up lists that should keep last season's leads in
+   * view (Richard, 08-12-2026: "niet bij dit seizoen trekken maar wel meenemen in
+   * opvolging"). Without such an earlier event it equals FROM_LAST_EVENTEND.
+   */
+  const FROM_PREV_EVENTEND = 'fromprev_eventend.fiscal_year';
+
+  /**
    * The CiviCRM service.
    *
    * @var \Drupal\civicrm\Civicrm
@@ -193,6 +204,11 @@ trait RelativeDateTrait {
               [
                 ':input[name="options[value][type]"]' => ['value' => static::RELATIVE_TYPE],
                 ':input[name="options[value][relative]"]' => ['value' => static::FROM_LAST_EVENTEND],
+              ],
+              'or',
+              [
+                ':input[name="options[value][type]"]' => ['value' => static::RELATIVE_TYPE],
+                ':input[name="options[value][relative]"]' => ['value' => static::FROM_PREV_EVENTEND],
               ],
             ],
           ],
@@ -575,6 +591,9 @@ trait RelativeDateTrait {
     if ($period === static::FROM_LAST_EVENTEND) {
       return $this->resolveFromLastEventEnd($now);
     }
+    if ($period === static::FROM_PREV_EVENTEND) {
+      return $this->resolveFromPrevEventEnd($now);
+    }
     if ($period !== static::FISCAL_YEAR_AHEAD) {
       return \CRM_Utils_Date::getFromTo($period);
     }
@@ -655,6 +674,42 @@ trait RelativeDateTrait {
     }
 
     return [date('YmdHis', strtotime((string) $laatste)), NULL];
+  }
+
+  /**
+   * Resolves FROM_PREV_EVENTEND.
+   *
+   * From the end of the last event of the configured types in the calendar year
+   * before the year of the last finished event, open-ended. Falls back to
+   * FROM_LAST_EVENTEND.
+   *
+   * @param int|null $now
+   *   The moment to resolve against; NULL for now. For tests.
+   * @param array|null $types
+   *   Event type ids; NULL for this filter's 'eventend_types'. For tests.
+   *
+   * @return array
+   *   A [from, to] pair like CRM_Utils_Date::getFromTo(); 'to' is NULL.
+   */
+  protected function resolveFromPrevEventEnd($now = NULL, $types = NULL) {
+    $laatste = $this->resolveFromLastEventEnd($now, $types);
+    $van = $this->parseCivicrmDate($laatste[0] ?? NULL);
+    if ($van === NULL || ($laatste[1] ?? NULL) !== NULL) {
+      return $laatste;
+    }
+    $types = array_values(array_filter(array_map('intval', (array) ($types ?? ($this->options['eventend_types'] ?? [])))));
+    $sql = 'SELECT MAX(COALESCE(end_date, start_date)) FROM civicrm_event
+      WHERE is_template = 0 AND is_active = 1 AND YEAR(COALESCE(end_date, start_date)) < %1';
+    $params = [1 => [(int) substr($van, 0, 4), 'Integer']];
+    if ($types) {
+      $sql .= ' AND event_type_id IN (' . implode(',', $types) . ')';
+    }
+    $vorige = \CRM_Core_DAO::singleValueQuery($sql, $params);
+    if (!$vorige) {
+      return $laatste;
+    }
+
+    return [date('YmdHis', strtotime((string) $vorige)), NULL];
   }
 
   /**
@@ -741,6 +796,7 @@ trait RelativeDateTrait {
       $per_unit['fiscal_year'][static::FISCAL_YEAR_AHEAD] = 'Dit boekjaar, vanaf 3 weken voor het einde het volgende';
       $per_unit['fiscal_year'][static::FISCAL_YEAR_UNTIL_EVENTEND] = 'Dit boekjaar tot het laatste event voorbij is, daarna het volgende';
       $per_unit['fiscal_year'][static::FROM_LAST_EVENTEND] = 'Sinds het einde van het laatste event';
+      $per_unit['fiscal_year'][static::FROM_PREV_EVENTEND] = 'Dit en vorig seizoen (sinds het einde van de events van het jaar daarvoor)';
     }
     ksort($per_unit);
     foreach ($per_unit as $unit => $terms) {

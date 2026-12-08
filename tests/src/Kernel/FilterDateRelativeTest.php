@@ -161,6 +161,33 @@ final class FilterDateRelativeTest extends KernelHandlerTestBase {
     $this->assertSame(date('YmdHis', strtotime('-2 days', $nu)), $resolve->invoke($handler, $nu, [1, 2])[0], 'A later finished event of a counted type did not move the start.');
   }
 
+  /**
+   * FROM_PREV_EVENTEND starts at the end of last year's events.
+   */
+  public function testFromPrevEventEndStartsOneSeasonEarlier() {
+    $view = Views::getView('test_view');
+    $view->setDisplay();
+    $handler = $this->getFilterHandler($view, ['type' => 'civicrm_relative', 'relative' => 'this.year'], '=');
+    $resolve = new \ReflectionMethod($handler, 'resolveFromPrevEventEnd');
+    $resolve->setAccessible(TRUE);
+    $nu = mktime(12, 0, 0, 12, 8, (int) date('Y'));
+    $jaar = (int) date('Y', $nu);
+    // Camps (type 1) ending in July of this year and of last year.
+    foreach ([[$jaar, 31], [$jaar - 1, 30]] as [$j, $dag]) {
+      \Civi\Api4\Event::create(FALSE)->setValues([
+        'title' => "Kamp $j", 'event_type_id' => 1,
+        'start_date' => "$j-07-24 15:00:00", 'end_date' => "$j-07-$dag 18:45:00", 'is_active' => TRUE,
+      ])->execute();
+    }
+    [$van, $tot] = $resolve->invoke($handler, $nu, [1]);
+    $this->assertSame(($jaar - 1) . '0730184500', $van, 'The period does not start at the end of last year\'s camps.');
+    $this->assertNull($tot, 'The period is not open ended.');
+    // Without any event of the type it falls back like FROM_LAST_EVENTEND: this fiscal year.
+    \Civi::settings()->set('fiscalYearStart', ['M' => 11, 'd' => 1]);
+    \CRM_Core_Config::singleton(TRUE, TRUE);
+    $this->assertSame(\CRM_Utils_Date::getFromTo('this.fiscal_year'), $resolve->invoke($handler, $nu, [999]), 'Without events it does not fall back to this fiscal year.');
+  }
+
   public function testUntilEventEndSwitchesAfterLastEvent() {
     $view = Views::getView('test_view');
     $view->setDisplay();
